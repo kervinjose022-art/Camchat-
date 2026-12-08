@@ -10,7 +10,14 @@ const PORT = 3000;
 const HOST = '0.0.0.0';
 const publicDir = path.join(__dirname, 'public');
 
-app.use(express.static(publicDir));
+app.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
+
+app.use(express.static(publicDir, { etag: false, maxAge: 0 }));
 
 app.get('/admin', (_req, res) => {
   res.sendFile(path.join(publicDir, 'admin.html'));
