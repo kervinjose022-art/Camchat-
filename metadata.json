@@ -1,0 +1,6 @@
+{
+  "name": "CamChat Live",
+  "description": "Plataforma de streaming VIP con modelos en vivo 24/7, regalos interactivos y recargas BEP-20.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
