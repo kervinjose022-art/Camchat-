@@ -1932,16 +1932,20 @@ function hasUserRecharged(){
 }
 function getMyRaceChips(){
   if(!user||!user.uid)return 0;
-  return Math.max(0,parseInt((socialState.raceChipsByUid&&socialState.raceChipsByUid[user.uid])||0,10)||0);
+  return Number(Math.max(0,parseFloat((socialState.raceChipsByUid&&socialState.raceChipsByUid[user.uid])||0)||0).toFixed(1));
 }
 function setMyRaceChips(val){
   if(!user||!user.uid)return;
   if(!socialState.raceChipsByUid)socialState.raceChipsByUid={};
-  socialState.raceChipsByUid[user.uid]=Math.max(0,Math.round(val));
+  socialState.raceChipsByUid[user.uid]=Number(Math.max(0,Number(val||0)).toFixed(1));
   saveSocial();
 }
 function getPlayableRaceBalance(){
-  return (user?(user.tokens_balance||0):0)+getMyRaceChips();
+  return Number(((user?Number(user.tokens_balance||0):0)+getMyRaceChips()).toFixed(1));
+}
+function formatDiamondAmt(val){
+  const n=Number(Number(val||0).toFixed(1));
+  return Number.isInteger(n)?n.toLocaleString():n.toLocaleString("en-US",{minimumFractionDigits:1,maximumFractionDigits:1});
 }
 function rollRoundOdds(){
   const jitter=()=>Number((Math.random()*0.5-0.2).toFixed(1));
@@ -2055,12 +2059,12 @@ async function apostarYCorrerLuckyRace(){
     return;
   }
   const chipsAvail=getMyRaceChips();
-  const fromChips=Math.min(chipsAvail,stake);
+  const isAdm=isAdmin(user.email,user.rol);
+  const fromChips=isAdm?Math.min(chipsAvail,stake):Math.min(Math.floor(chipsAvail),stake);
   const fromDb=stake-fromChips;
   const uid=auth.currentUser.uid;
-  const isAdm=isAdmin(user.email,user.rol);
   if(fromDb>0&&!isAdm){
-    const nextDbBal=Math.max(0,(user.tokens_balance||0)-fromDb);
+    const nextDbBal=Math.max(0,Math.floor(Number(user.tokens_balance||0)-fromDb));
     try{
       if(db)await db.collection("Usuarios").doc(uid).update({tokens_balance:nextDbBal});
       user.tokens_balance=nextDbBal;
@@ -2218,25 +2222,30 @@ async function finalizarCarreraLuckyRace(winnerId){
 async function solicitarAcreditacionPremioRace(){
   if(!user||!auth||!auth.currentUser)return;
   const chips=getMyRaceChips();
-  if(chips<=0)return;
+  if(chips<1){
+    alertar("Acumula al menos 💎 1 completo para pasarlo a tu billetera principal.");
+    return;
+  }
+  const wholeTokens=Math.floor(chips);
+  const remChips=Number((chips-wholeTokens).toFixed(1));
   try{
     if(db){
       await db.collection("Recargas").add({
         uid:auth.currentUser.uid,
         correo:user.email,
         nombre:user.nombre||user.email,
-        usd:Number(Math.max(0.01,chips/4000).toFixed(2)),
-        tokens:Math.round(chips),
-        txHash:"🏆 Premio Lucky Race ("+chips+" 💎)",
+        usd:Number(Math.max(0.01,wholeTokens/4000).toFixed(2)),
+        tokens:wholeTokens,
+        txHash:"🏆 Premio Juegos VIP ("+wholeTokens+" 💎)",
         estado:"pendiente",
         fecha:new Date().toISOString()
       });
     }
-    setMyRaceChips(0);
+    setMyRaceChips(remChips);
     renderLuckyRaceUI();
     if($("modal-games-hub")&&!$("modal-games-hub").classList.contains("hidden"))renderGamesHubUI();
     if($("modal-casino-game")&&!$("modal-casino-game").classList.contains("hidden"))renderCasinoGameUI();
-    alertar("🏆 Solicitud de "+chips.toLocaleString()+" 💎 enviada al administrador para acreditarlos en tu billetera principal.");
+    alertar("🏆 Solicitud de "+wholeTokens.toLocaleString()+" 💎 enviada al administrador para acreditarlos en tu billetera principal.");
   }catch(e){alertar("No se pudo enviar la solicitud: "+e.message);}
 }
 function renderLuckyRaceUI(){
@@ -2479,8 +2488,8 @@ let casinoState={
 function isCrashGame(id){return id==="spaceman"||id==="dino"||id==="aero";}
 function getCrashCashout(bet,mult){
   const b=Math.max(1,Number(bet||15));
-  const m=Math.max(1,Number(mult||1));
-  return Math.max(b,Math.round(b*m));
+  const extra=Math.floor(Math.max(0,(Number(mult||1)-1)*10)+1e-9)/10;
+  return Number((b+extra).toFixed(1));
 }
 
 function stopCasinoTimers(){
@@ -2619,12 +2628,12 @@ async function debitGameWager(stake,gameLabel,tipo){
     return false;
   }
   const chipsAvail=getMyRaceChips();
-  const fromChips=Math.min(chipsAvail,stake);
+  const isAdm=isAdmin(user.email,user.rol);
+  const fromChips=isAdm?Math.min(chipsAvail,stake):Math.min(Math.floor(chipsAvail),stake);
   const fromDb=stake-fromChips;
   const uid=auth.currentUser.uid;
-  const isAdm=isAdmin(user.email,user.rol);
   if(fromDb>0&&!isAdm){
-    const nextDbBal=Math.max(0,(user.tokens_balance||0)-fromDb);
+    const nextDbBal=Math.max(0,Math.floor(Number(user.tokens_balance||0)-fromDb));
     try{
       if(db)await db.collection("Usuarios").doc(uid).update({tokens_balance:nextDbBal});
       user.tokens_balance=nextDbBal;
@@ -2646,7 +2655,7 @@ async function debitGameWager(stake,gameLabel,tipo){
       modelo:targetName,
       regalo:"🎮 Apuesta "+gameLabel,
       tipo:tipo||"game_bet",
-      tokens:stake,
+      tokens:Math.max(1,Math.round(stake)),
       usd:Number(Math.max(0.01,stake/4000).toFixed(4)),
       fecha:new Date().toISOString()
     }).catch(()=>{});
@@ -2655,19 +2664,20 @@ async function debitGameWager(stake,gameLabel,tipo){
 }
 
 async function creditGamePrize(payout,gameLabel,tipo){
-  if(payout<=0||!user||!auth||!auth.currentUser)return;
+  const cleanPayout=Number(Number(payout||0).toFixed(1));
+  if(cleanPayout<=0||!user||!auth||!auth.currentUser)return;
   reproducirSonidoRegalo();
   const uid=auth.currentUser.uid;
   const isAdm=isAdmin(user.email,user.rol);
   let dbCredited=false;
   if(isAdm&&db){
     try{
-      const nb=(user.tokens_balance||0)+payout;
+      const nb=Number((Number(user.tokens_balance||0)+cleanPayout).toFixed(1));
       await db.collection("Usuarios").doc(uid).update({tokens_balance:nb});
       user.tokens_balance=nb;updateUI(user);dbCredited=true;
     }catch(e){}
   }
-  if(!dbCredited){setMyRaceChips(getMyRaceChips()+payout);}
+  if(!dbCredited){setMyRaceChips(getMyRaceChips()+cleanPayout);}
   if(db){
     db.collection("Regalos").add({
       emisorUid:uid,
@@ -2676,12 +2686,12 @@ async function creditGamePrize(payout,gameLabel,tipo){
       modelo:(curParty&&curParty.title)||(curShow&&curShow.n)||gameLabel,
       regalo:"🏆 Premio "+gameLabel,
       tipo:tipo||"game_win",
-      tokens:payout,
-      usd:Number(Math.max(0.01,payout/4000).toFixed(4)),
+      tokens:Math.max(1,Math.round(cleanPayout)),
+      usd:Number(Math.max(0.01,cleanPayout/4000).toFixed(4)),
       fecha:new Date().toISOString()
     }).catch(()=>{});
   }
-  const winMsg='<div class="bg-emerald-500/20 border border-emerald-400/50 px-2.5 py-1.5 rounded-2xl text-[11px] text-emerald-100"><b class="text-amber-300">🎮 '+escHtml(user.nombre||"VIP")+'</b> ganó <b class="text-emerald-300">💎 '+payout.toLocaleString()+'</b> en '+escHtml(gameLabel)+'!</div>';
+  const winMsg='<div class="bg-emerald-500/20 border border-emerald-400/50 px-2.5 py-1.5 rounded-2xl text-[11px] text-emerald-100"><b class="text-amber-300">🎮 '+escHtml(user.nombre||"VIP")+'</b> ganó <b class="text-emerald-300">💎 '+formatDiamondAmt(cleanPayout)+'</b> en '+escHtml(gameLabel)+'!</div>';
   if($("party-chat-messages")&&!$("modal-party-room").classList.contains("hidden")){
     $("party-chat-messages").innerHTML+=winMsg;$("party-chat-messages").scrollTop=$("party-chat-messages").scrollHeight;
   }
@@ -2814,7 +2824,7 @@ function renderCasinoGameUI(){
       const ty=isDino?0:Math.round(28-pct*0.58);
       const activeBet=sp.bet||casinoState.stake;
       const liveWin=(sp.cashed&&sp.payout)?sp.payout:getCrashCashout(activeBet,sp.mult);
-      const extraGain=Math.max(0,liveWin-activeBet);
+      const extraGain=Number(Math.max(0,liveWin-activeBet).toFixed(1));
       stage.innerHTML=
         '<div class="flex items-center justify-between gap-2 text-[11px] font-bold text-sky-300">'+
           '<span class="truncate">'+titleTag+'</span>'+
@@ -2824,13 +2834,13 @@ function renderCasinoGameUI(){
           (isDino?'<div class="absolute inset-x-0 bottom-0 h-5 bg-purple-950/90 border-t border-fuchsia-400/30"></div>':'')+
           '<div class="absolute top-2.5 left-3 z-10 bg-black/45 border border-emerald-400/35 rounded-lg px-2 py-1 text-left">'+
             '<div class="text-[9px] text-zinc-300 font-bold leading-none">Retiro en vivo</div>'+
-            '<div class="text-sm font-black text-emerald-300 font-mono tabular-nums mt-0.5">💎 <span id="sp-live-win">'+liveWin.toLocaleString()+'</span> <span id="sp-live-extra" class="text-[10px] text-amber-300">(+'+extraGain+')</span></div>'+
+            '<div class="text-sm font-black text-emerald-300 font-mono tabular-nums mt-0.5">💎 <span id="sp-live-win">'+liveWin.toFixed(1)+'</span> <span id="sp-live-extra" class="text-[10px] text-amber-300">(+'+extraGain.toFixed(1)+')</span></div>'+
           '</div>'+
-          '<div class="absolute inset-x-0 bottom-2 px-3 flex justify-between text-[9px] text-zinc-300 font-mono z-10"><span>1.00x</span><span>1.30x · 1.50x · 2.00x</span><span>Retira antes 💥</span></div>'+
+          '<div class="absolute inset-x-0 bottom-2 px-3 flex justify-between text-[9px] text-zinc-300 font-mono z-10"><span>1.00x</span><span>'+activeBet+'.1 · '+activeBet+'.2 · '+activeBet+'.3...</span><span>Retira antes 💥</span></div>'+
           '<div id="sp-rocket" class="text-4xl transition-transform duration-75 select-none" style="transform:translate('+tx+'px,'+ty+'px)">'+(sp.crashed?actorCrash:(sp.cashed?actorWin:actorOk))+'</div>'+
           '<div id="sp-mult-val" class="absolute top-2.5 right-3 text-2xl font-black font-mono tabular-nums '+(sp.crashed?'text-rose-400':'text-amber-300')+'">'+sp.mult.toFixed(2)+'x</div>'+
         '</div>'+
-        '<div class="text-[10px] text-zinc-300 text-center">Mientras sube la altura (<b>1.30x, 1.40x, 1.50x...</b>) se suma ganancia a tus <b>💎 '+casinoState.stake+'</b>. Si explota antes de retirar, pierdes.</div>';
+        '<div class="text-[10px] text-zinc-300 text-center">Al subir la altura, suma décimas a tu apuesta (<b>'+casinoState.stake+'.1, '+casinoState.stake+'.2, '+casinoState.stake+'.3...</b>). Si explota sin retirar, pierdes.</div>';
     }else if(casinoState.gameId==="icefield"){
       const ice=casinoState.icefield;
       let colsHtml="";
@@ -3008,7 +3018,7 @@ function renderCasinoGameUI(){
       const curCashout=getCrashCashout(sp.bet||casinoState.stake,sp.mult);
       btn.disabled=false;
       btn.className="w-full h-11 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-400 text-zinc-950 font-black text-sm shadow-lg active:scale-95 flex items-center justify-center gap-2";
-      btn.innerHTML='<span>💰 RETIRAR · 💎 <span id="sp-cashout-val">'+curCashout.toLocaleString()+'</span></span>';
+      btn.innerHTML='<span>💰 RETIRAR · 💎 <span id="sp-cashout-val">'+curCashout.toFixed(1)+'</span></span>';
     }else if(casinoState.gameId==="icefield"&&casinoState.icefield.active){
       if(casinoState.icefield.col>=2){
         btn.disabled=false;
@@ -3052,8 +3062,8 @@ async function ejecutarAccionJuegoCasino(){
     const wonAmt=getCrashCashout(sp.bet,sp.mult);
     sp.payout=wonAmt;
     await creditGamePrize(wonAmt,gInfo.name,casinoState.gameId+"_win");
-    const extra=Math.max(0,wonAmt-sp.bet);
-    casinoState.result={win:true,text:"✅ ¡Retiraste en "+sp.mult.toFixed(2)+"x! Total 💎 "+wonAmt.toLocaleString()+" (+"+extra+" ganancia)"};
+    const extra=Number(Math.max(0,wonAmt-sp.bet).toFixed(1));
+    casinoState.result={win:true,text:"✅ ¡Retiraste en "+sp.mult.toFixed(2)+"x! Total 💎 "+wonAmt.toFixed(1)+" (+"+extra.toFixed(1)+" ganancia)"};
     renderCasinoGameUI();
     return;
   }
@@ -3102,11 +3112,11 @@ async function ejecutarAccionJuegoCasino(){
       const nextMult=Math.pow(Math.E,0.19*elapsed);
       sp.mult=Number(Math.max(1.0,nextMult).toFixed(2));
       const liveWin=getCrashCashout(sp.bet,sp.mult);
-      const extra=Math.max(0,liveWin-sp.bet);
+      const extra=Number(Math.max(0,liveWin-sp.bet).toFixed(1));
       const mEl=$("sp-mult-val");if(mEl)mEl.textContent=sp.mult.toFixed(2)+"x";
-      const lwEl=$("sp-live-win");if(lwEl)lwEl.textContent=liveWin.toLocaleString();
-      const leEl=$("sp-live-extra");if(leEl)leEl.textContent="(+"+extra+")";
-      const cbEl=$("sp-cashout-val");if(cbEl)cbEl.textContent=liveWin.toLocaleString();
+      const lwEl=$("sp-live-win");if(lwEl)lwEl.textContent=liveWin.toFixed(1);
+      const leEl=$("sp-live-extra");if(leEl)leEl.textContent="(+"+extra.toFixed(1)+")";
+      const cbEl=$("sp-cashout-val");if(cbEl)cbEl.textContent=liveWin.toFixed(1);
       const rEl=$("sp-rocket");
       const pct=Math.min(100,Math.max(0,Math.log(Math.max(1,sp.mult))/Math.log(4.5)*100));
       if(rEl)rEl.style.transform="translate("+Math.round((pct-50)*1.3)+"px,"+(isDino?0:Math.round(28-pct*0.58))+"px)";
